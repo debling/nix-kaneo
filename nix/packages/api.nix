@@ -33,9 +33,11 @@ stdenv.mkDerivation {
 
   env.NODE_OPTIONS = "--max-old-space-size=8192";
 
-  # Pure-JS output: nothing to strip, no ELF to patch. The default
-  # stripPhase walks the whole 483 MB tree for no gain.
-  dontStrip = true;
+  # Runtime tree is JS plus prebuilt empty-RPATH .node addons: fixupPhase's
+  # hooks (auditTmpdir, patchELF, noBrokenSymlinks, patchShebangs) walk all
+  # ~33k files for no gain (~28s). Broken symlinks are pruned in
+  # installPhase and makeWrapper emits a store bash shebang directly.
+  dontFixup = true;
 
   # Upstream binds every interface on the hardcoded port (no HOST env
   # exists). nginx is this module's only front door, so bind loopback
@@ -112,14 +114,12 @@ stdenv.mkDerivation {
       fs.accessSync(process.argv[1] + '/node_modules/dotenv-mono/package.json');
     " "$R" )
 
-    runHook postInstall
-  '';
-
-  postFixup = ''
     makeWrapper ${nodejs_24}/bin/node $out/bin/kaneo-api \
       --set-default NODE_ENV production \
       --add-flags "--enable-source-maps" \
       --add-flags "$out/lib/kaneo-api/apps/api/dist/index.js"
+
+    runHook postInstall
   '';
 
   meta = {
