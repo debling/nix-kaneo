@@ -33,16 +33,26 @@
           kaneo-pnpm-deps = pkgs.callPackage ./nix/packages/pnpm-deps.nix {
             inherit kaneo;
           };
+
+          # Narrow pnpmConfigHook's build-time patchShebangs from all ~75k files
+          # in node_modules/{*,.*} to just root/workspace .bin directories.
+          pnpmConfigHook = pkgs.pnpmConfigHook.overrideAttrs (old: {
+            buildCommand = old.buildCommand + ''
+              substituteInPlace $out/nix-support/setup-hook \
+                --replace-fail 'patchShebangs node_modules/{*,.*}' \
+                  'for d in node_modules/.bin {apps,packages}/*/node_modules/.bin; do if [ -d "$d" ]; then patchShebangs "$d"; fi; done'
+            '';
+          });
         in
         {
           inherit kaneo-pnpm-deps;
 
           kaneo-api = pkgs.callPackage ./nix/packages/api.nix {
-            inherit kaneo kaneo-pnpm-deps;
+            inherit kaneo kaneo-pnpm-deps pnpmConfigHook;
             version = kaneoVersion;
           };
           kaneo-web = pkgs.callPackage ./nix/packages/web.nix {
-            inherit kaneo kaneo-pnpm-deps;
+            inherit kaneo kaneo-pnpm-deps pnpmConfigHook;
             version = kaneoVersion;
           };
 
