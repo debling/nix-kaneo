@@ -1,7 +1,7 @@
 {
   lib,
-  stdenv,
-  nodejs_24,
+  stdenvNoCC,
+  nodejs-slim_24,
   pnpm_12,
   pnpmConfigHook,
   makeWrapper,
@@ -9,7 +9,7 @@
   kaneo,
   kaneo-pnpm-deps,
 }:
-stdenv.mkDerivation {
+stdenvNoCC.mkDerivation {
   pname = "kaneo-api";
   inherit version;
   src = kaneo;
@@ -25,7 +25,7 @@ stdenv.mkDerivation {
   ];
 
   nativeBuildInputs = [
-    nodejs_24
+    nodejs-slim_24
     pnpm_12
     pnpmConfigHook
     makeWrapper
@@ -82,9 +82,7 @@ stdenv.mkDerivation {
       cp "packages/$pkg/package.json" "$R/packages/$pkg/"
     done
     cp -r --parents \
-      packages/{email,permissions} \
-      packages/importers/dist \
-      packages/mcp/dist \
+      packages/{email,permissions,importers,mcp}/dist \
       apps/api/dist \
       apps/api/drizzle \
       $R/
@@ -119,9 +117,8 @@ stdenv.mkDerivation {
       fs.accessSync(process.argv[1] + '/node_modules/dotenv-mono/package.json');
     " "$R" )
 
-    makeWrapper ${nodejs_24}/bin/node $out/bin/kaneo-api \
+    makeWrapper ${nodejs-slim_24}/bin/node $out/bin/kaneo-api \
       --set-default NODE_ENV production \
-      --add-flags "--enable-source-maps" \
       --add-flags "$out/lib/kaneo-api/apps/api/dist/index.js"
 
     runHook postInstall

@@ -5,15 +5,15 @@
 # and serves the result straight from the store).
 {
   lib,
-  stdenv,
-  nodejs_24,
+  stdenvNoCC,
+  nodejs-slim_24,
   pnpm_12,
   pnpmConfigHook,
   version,
   kaneo,
   kaneo-pnpm-deps,
 }:
-stdenv.mkDerivation {
+stdenvNoCC.mkDerivation {
   pname = "kaneo-web";
   inherit version;
   src = kaneo;
@@ -27,7 +27,7 @@ stdenv.mkDerivation {
   ];
 
   nativeBuildInputs = [
-    nodejs_24
+    nodejs-slim_24
     pnpm_12
     pnpmConfigHook
   ];
