@@ -31,7 +31,12 @@ stdenv.mkDerivation {
     makeWrapper
   ];
 
-  env.NODE_OPTIONS = "--max-old-space-size=8192";
+  env = {
+    NODE_OPTIONS = "--max-old-space-size=8192";
+    # Nix already verified kaneo-pnpm-deps's FOD SHA-256; skip pnpm's
+    # redundant per-file store integrity re-hashing during offline installs.
+    pnpm_config_verify_store_integrity = "false";
+  };
 
   # Runtime tree is JS plus prebuilt empty-RPATH .node addons: fixupPhase's
   # hooks (auditTmpdir, patchELF, noBrokenSymlinks, patchShebangs) walk all

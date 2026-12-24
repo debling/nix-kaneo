@@ -32,7 +32,12 @@ stdenv.mkDerivation {
     pnpmConfigHook
   ];
 
-  env.NODE_OPTIONS = "--max-old-space-size=8192";
+  env = {
+    NODE_OPTIONS = "--max-old-space-size=8192";
+    # Nix already verified kaneo-pnpm-deps's FOD SHA-256; skip pnpm's
+    # redundant per-file store integrity re-hashing during offline installs.
+    pnpm_config_verify_store_integrity = "false";
+  };
 
   buildPhase = ''
     runHook preBuild
