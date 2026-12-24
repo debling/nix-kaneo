@@ -300,7 +300,11 @@ in
               proxyPass = "http://127.0.0.1:${toString apiPort}";
               proxyWebsockets = true;
               recommendedProxySettings = false;
-              extraConfig = kaneoProxyHeaders;
+              extraConfig = ''
+                # Reject oversized chunked bodies before handlers can commit writes.
+                proxy_request_buffering on;
+              ''
+              + kaneoProxyHeaders;
             };
           };
         };

@@ -23,5 +23,5 @@ fetchPnpmDeps {
     "@kaneo/libs"
     "@kaneo/typescript-config"
   ];
-  hash = "sha256-WnLNNqhiSLoAH06lqRNNbeVKACGBMHt4KcthY1/bqAg=";
+  hash = "sha256-rBZpeSzzPcazXCCYzqjCqjg5HdcecJhFHsZKKnJSW7U=";
 }

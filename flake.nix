@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    kaneo.url = "github:usekaneo/kaneo/v2.50.0";
+    kaneo.url = "github:usekaneo/kaneo/v2.53.0";
     kaneo.flake = false;
   };
 
@@ -45,6 +45,8 @@
             inherit kaneo kaneo-pnpm-deps;
             version = kaneoVersion;
           };
+
+          kaneo-update = pkgs.callPackage ./nix/packages/update-kaneo.nix { };
 
           demo-vm = pkgs.writeShellScriptBin "demo-vm" ''
             exec ${self.nixosConfigurations.demo-vm.config.system.build.vm}/bin/run-nixos-vm \
