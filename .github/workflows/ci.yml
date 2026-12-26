@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lockfile:
+    name: Verify actions lockfile
+    runs-on: ubuntu-slim
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify lockfile
+        uses: github/gh-actions-lock@verify/v0.5.1
+
+  format:
+    name: Format check
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32.1.1
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check formatting
+        run: nix fmt -- --ci
+
+  build:
+    name: Build (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        if: matrix.system == 'x86_64-linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32.1.1
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          enable_kvm: ${{ matrix.system == 'x86_64-linux' }}
+          extra_nix_config: ${{ matrix.system == 'x86_64-linux' && 'system-features = nixos-test benchmark big-parallel kvm' || '' }}
+
+      - name: Setup Cachix
+        uses: cachix/cachix-action@v18.0.0
+        with:
+          name: nix-kaneo
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Build packages
+        run: |
+          nix build -L --no-link --print-out-paths \
+            ".#packages.${{ matrix.system }}.kaneo-pnpm-deps" \
+            ".#packages.${{ matrix.system }}.kaneo-api" \
+            ".#packages.${{ matrix.system }}.kaneo-web" \
+            ".#packages.${{ matrix.system }}.kaneo-update" \
+            | tee "${{ runner.temp }}/built-paths.txt"
+
+      - name: Run VM test
+        if: matrix.system == 'x86_64-linux'
+        run: nix build -L --no-link .#checks.x86_64-linux.kaneo-vm-test
+
+      - name: Push packages to Cachix
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: cachix push nix-kaneo < "${{ runner.temp }}/built-paths.txt"
