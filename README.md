@@ -3,6 +3,7 @@
 Nix packages and a NixOS module for self-hosting [Kaneo](https://kaneo.app)
 ([usekaneo/kaneo](https://github.com/usekaneo/kaneo)) natively, no
 containers. See `nix/modules/kaneo.nix` for the process model.
+
 ## Architecture
 
 ```text

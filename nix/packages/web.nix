@@ -1,8 +1,3 @@
-# Kaneo web (React/Vite/Tailwind static SPA) — reproduces the `web-builder`
-# stage of upstream Dockerfile.kaneo: build packages/permissions, then
-# apps/web, delete the .map files, ship the dist tree plus upstream's
-# env.sh/env.awk substitution scripts (the module runs them at build time
-# and serves the result straight from the store).
 {
   lib,
   stdenvNoCC,
@@ -18,7 +13,6 @@ stdenvNoCC.mkDerivation {
   inherit version;
   src = kaneo;
   pnpmDeps = kaneo-pnpm-deps;
-  # Configure installs only these importers' dev trees.
   pnpmWorkspaces = [
     "@kaneo/web"
     "@kaneo/permissions"
@@ -34,14 +28,12 @@ stdenvNoCC.mkDerivation {
 
   env = {
     NODE_OPTIONS = "--max-old-space-size=8192";
-    # Nix already verified kaneo-pnpm-deps's FOD SHA-256; skip pnpm's
-    # redundant per-file store integrity re-hashing during offline installs.
+    # kaneo-pnpm-deps is already FOD-verified; skip redundant re-hashing.
     pnpm_config_verify_store_integrity = "false";
   };
 
   buildPhase = ''
     runHook preBuild
-    echo "Building apps/web"
     ( cd apps/web && pnpm build )
     find apps/web/dist -type f -name '*.map' -delete
     runHook postBuild
@@ -60,6 +52,9 @@ stdenvNoCC.mkDerivation {
     description = "Kaneo web frontend (static Vite SPA)";
     homepage = "https://kaneo.app";
     license = lib.licenses.mit;
-    platforms = lib.platforms.linux;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
   };
 }

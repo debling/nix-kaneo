@@ -16,26 +16,26 @@
     }:
     let
       inherit (nixpkgs) lib;
-      forAllSystems = lib.genAttrs [
-        "x86_64-linux"
-        "aarch64-linux"
-      ];
-      pkgsFor = system: import nixpkgs { inherit system; };
+      forAllSystems =
+        f:
+        lib.genAttrs [
+          "x86_64-linux"
+          "aarch64-linux"
+        ] (system: f nixpkgs.legacyPackages.${system});
 
       kaneoVersion = (builtins.fromJSON (builtins.readFile "${kaneo}/package.json")).version;
+      x86Pkgs = nixpkgs.legacyPackages.x86_64-linux;
     in
     {
       packages = forAllSystems (
-        system:
+        pkgs:
         let
-          pkgs = pkgsFor system;
-
           kaneo-pnpm-deps = pkgs.callPackage ./nix/packages/pnpm-deps.nix {
             inherit kaneo;
           };
 
-          # Narrow pnpmConfigHook's build-time patchShebangs from all ~75k files
-          # in node_modules/{*,.*} to just root/workspace .bin directories.
+          # Narrow pnpmConfigHook's patchShebangs from all ~75k files in
+          # node_modules/{*,.*} to just root/workspace .bin directories.
           pnpmConfigHook = pkgs.pnpmConfigHook.overrideAttrs (old: {
             buildCommand = old.buildCommand + ''
               substituteInPlace $out/nix-support/setup-hook \
@@ -57,26 +57,34 @@
           };
 
           kaneo-update = pkgs.callPackage ./nix/packages/update-kaneo.nix { };
-
-          demo-vm = pkgs.writeShellScriptBin "demo-vm" ''
-            exec ${self.nixosConfigurations.demo-vm.config.system.build.vm}/bin/run-nixos-vm \
-              -display none -serial stdio -monitor none
-          '';
         }
       );
 
-      # The wrapper sets the package defaults from this flake's packages.
-      nixosModules.default = { pkgs, lib, ... }: {
-        imports = [ ./nix/modules/kaneo.nix ];
-        services.kaneo.package.api =
-          lib.mkDefault
-            self.packages.${pkgs.stdenv.hostPlatform.system}.kaneo-api;
-        services.kaneo.package.web =
-          lib.mkDefault
-            self.packages.${pkgs.stdenv.hostPlatform.system}.kaneo-web;
+      apps.x86_64-linux.demo-vm = {
+        type = "app";
+        meta.description = "Run a local Kaneo demo VM";
+        program = lib.getExe (
+          x86Pkgs.writeShellScriptBin "demo-vm" ''
+            exec ${self.nixosConfigurations.demo-vm.config.system.build.vm}/bin/run-nixos-vm \
+              -display none -serial stdio -monitor none
+          ''
+        );
       };
 
-      nixosConfigurations.demo-vm = nixpkgs.lib.nixosSystem {
+      nixosModules.default =
+        { pkgs, lib, ... }:
+        let
+          p = self.packages.${pkgs.stdenv.hostPlatform.system};
+        in
+        {
+          imports = [ ./nix/modules/kaneo.nix ];
+          services.kaneo.package = {
+            api = lib.mkDefault p.kaneo-api;
+            web = lib.mkDefault p.kaneo-web;
+          };
+        };
+
+      nixosConfigurations.demo-vm = lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
           self.nixosModules.default
@@ -84,15 +92,10 @@
         ];
       };
 
-      checks = forAllSystems (
-        system:
-        lib.optionalAttrs (system == "x86_64-linux") {
-          kaneo-vm-test = (pkgsFor system).testers.nixosTest (
-            import ./nix/tests/vm-test.nix { inherit self; }
-          );
-        }
+      checks.x86_64-linux.kaneo-vm-test = x86Pkgs.testers.nixosTest (
+        import ./nix/tests/vm-test.nix { inherit self; }
       );
 
-      formatter = forAllSystems (system: (pkgsFor system).nixfmt-tree);
+      formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
     };
 }

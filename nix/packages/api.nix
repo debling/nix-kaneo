@@ -14,8 +14,6 @@ stdenvNoCC.mkDerivation {
   inherit version;
   src = kaneo;
   pnpmDeps = kaneo-pnpm-deps;
-  # Configure installs only these importers' dev trees. The prod
-  # materialization in installPhase keeps its own explicit --filter list.
   pnpmWorkspaces = [
     "@kaneo/api"
     "@kaneo/email"
@@ -33,20 +31,15 @@ stdenvNoCC.mkDerivation {
 
   env = {
     NODE_OPTIONS = "--max-old-space-size=8192";
-    # Nix already verified kaneo-pnpm-deps's FOD SHA-256; skip pnpm's
-    # redundant per-file store integrity re-hashing during offline installs.
+    # kaneo-pnpm-deps is already FOD-verified; skip redundant re-hashing.
     pnpm_config_verify_store_integrity = "false";
   };
 
-  # Runtime tree is JS plus prebuilt empty-RPATH .node addons: fixupPhase's
-  # hooks (auditTmpdir, patchELF, noBrokenSymlinks, patchShebangs) walk all
-  # ~33k files for no gain (~28s). Broken symlinks are pruned in
-  # installPhase and makeWrapper emits a store bash shebang directly.
+  # Runtime tree is JS plus empty-RPATH .node addons; fixup walks ~33k files
+  # for no gain (~28s). Broken symlinks are pruned below.
   dontFixup = true;
 
-  # Upstream binds every interface on the hardcoded port (no HOST env
-  # exists). nginx is this module's only front door, so bind loopback
-  # instead. `      port,` is unique in the file.
+  # Upstream binds all interfaces with no HOST env; bind loopback behind nginx.
   postPatch = ''
     substituteInPlace apps/api/src/index.ts \
       --replace-fail '      port,' '      port, hostname: "127.0.0.1",'
@@ -54,7 +47,6 @@ stdenvNoCC.mkDerivation {
 
   buildPhase = ''
     runHook preBuild
-    echo "Building apps/api"
     ( cd apps/api && pnpm build )
     runHook postBuild
   '';
@@ -62,53 +54,30 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    # Runtime tree, upstream api-runtime-stage layout: a fresh prod
-    # install (offline from the pnpm store) materializes only the runtime
-    # graph of the shipped members — shipping the build tree's
-    # node_modules would carry every dev package too (pnpm's --filter
-    # prunes importer links but never garbage-collects .pnpm).
-    # --frozen-lockfile is omitted: frozen mode requires an on-disk
-    # manifest per lockfile importer, and shipping six members means not
-    # carrying the six we don't have; offline resolution saturates from
-    # the same store either way.
     R=$out/lib/kaneo-api
-    mkdir -p $R/apps/api $R/packages
-    cp package.json pnpm-workspace.yaml pnpm-lock.yaml $R/
-    # Since v2.48.0 the workspace declares patchedDependencies;
-    cp -r patches $R/
-    cp apps/api/package.json $R/apps/api/
-    for pkg in email permissions importers mcp; do
-      mkdir -p "$R/packages/$pkg"
-      cp "packages/$pkg/package.json" "$R/packages/$pkg/"
-    done
+    mkdir -p "$R"
     cp -r --parents \
-      packages/{email,permissions,importers,mcp}/dist \
-      apps/api/dist \
-      apps/api/drizzle \
-      $R/
+      package.json pnpm-workspace.yaml pnpm-lock.yaml patches \
+      apps/api/{package.json,dist,drizzle} \
+      packages/{email,permissions,importers,mcp}/{package.json,dist} \
+      "$R/"
 
-    # Root importer "kaneo" — apps/api's `--packages=external` bundle
-    # imports the root-only dep dotenv-mono.
-    ( cd $R && env HUSKY=0 NODE_ENV=production CI=true \
+    # Fresh offline prod install avoids shipping dev deps from the build tree.
+    # Omit --frozen-lockfile because unused workspace members aren't copied.
+    # Include root "kaneo" for the externalized dotenv-mono dependency.
+    ( cd "$R" && env HUSKY=0 NODE_ENV=production CI=true \
         pnpm install --prod --offline --ignore-scripts \
         --no-optional --filter=kaneo --filter=@kaneo/api... )
 
-    # Nothing reads the bootstrap manifests (or the store bookkeeping the
-    # install rewrites) at runtime; .modules.yaml &co. embed the
-    # sandbox-local store path and a wall-clock timestamp — drop them so
-    # the output stays deterministic.
-    rm -f $R/pnpm-workspace.yaml $R/pnpm-lock.yaml
-    find $R \( -name '.modules.yaml' \
-             -o -name 'lock.yaml' -path '*/.pnpm/*' \
-             -o -name '.pnpm-workspace-state*' \) | xargs -r rm -rf
-    # Copied links may aim at peers not shipped here — nothing may
-    # resolve into them.
-    find $R -xtype l -delete
+    # Drop install bookkeeping containing sandbox paths and timestamps.
+    rm -f "$R/pnpm-workspace.yaml" "$R/pnpm-lock.yaml"
+    find "$R" \( -name '.modules.yaml' \
+               -o -name 'lock.yaml' -path '*/.pnpm/*' \
+               -o -name '.pnpm-workspace-state*' \) -exec rm -rf {} +
+    find "$R" -xtype l -delete
 
-    # Same runtime-layout check as upstream's Docker build: runtime deps
-    # resolve from apps/api, the built workspace deps are present, and
-    # the root-only dep exists in the root node_modules.
-    ( cd $R/apps/api && node -e "
+    # Smoke-check runtime module layout (mirrors upstream Dockerfile).
+    ( cd "$R/apps/api" && node -e "
       const fs = require('fs');
       for (const m of ['bcryptjs','hono','pg','drizzle-orm','better-auth','ioredis','valibot','octokit','@modelcontextprotocol/sdk'])
         fs.accessSync('node_modules/' + m + '/package.json');
@@ -117,7 +86,7 @@ stdenvNoCC.mkDerivation {
       fs.accessSync(process.argv[1] + '/node_modules/dotenv-mono/package.json');
     " "$R" )
 
-    makeWrapper ${nodejs-slim_24}/bin/node $out/bin/kaneo-api \
+    makeWrapper ${lib.getExe nodejs-slim_24} $out/bin/kaneo-api \
       --set-default NODE_ENV production \
       --add-flags "$out/lib/kaneo-api/apps/api/dist/index.js"
 
@@ -128,7 +97,10 @@ stdenvNoCC.mkDerivation {
     description = "Kaneo API server (Hono + better-auth + drizzle/postgres)";
     homepage = "https://kaneo.app";
     license = lib.licenses.mit;
-    platforms = lib.platforms.linux;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
     mainProgram = "kaneo-api";
   };
 }
